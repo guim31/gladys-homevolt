@@ -1,67 +1,122 @@
-# Template de démonstration
+# Homevolt
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Lit votre batterie domestique **Homevolt** (Tibber, fabriquée par Polarium) sur le réseau local, par son
+API locale : niveau de batterie, puissance de charge et de décharge, énergie chargée et déchargée, et les
+mesures réseau, solaire et maison de ses pinces de courant. Lecture seule : l’intégration ne change jamais
+un réglage de la batterie.
 
-## Ce que vous obtenez
+> **Développée sans le matériel : vos retours sont bienvenus.** L’intégration suit la documentation de
+> l’API locale de Tibber et l’intégration Home Assistant, et elle est testée contre un Homevolt simulé.
+> Dites-nous sur le forum Gladys ce que montre votre installation.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+## Ce qu’elle fait
+
+- Un appareil Gladys par installation Homevolt (une pile de plusieurs unités compte pour une seule).
+- Niveau de batterie, énergie disponible, puissance de charge et de décharge, énergie chargée et
+  déchargée (compteurs depuis la mise en service), température du système, état (en charge, en décharge,
+  en veille, alarme).
+- Avec les pinces de courant du Homevolt : puissance réseau (import +, export −), énergie importée du
+  réseau et exportée vers lui, puissance et énergie solaires, consommation de la maison.
+- Un widget de tableau de bord et deux déclencheurs de scène : la batterie atteint un niveau, ou passe
+  sous un niveau.
+
+## Prérequis
+
+- Une batterie Homevolt sur le même réseau que Gladys, avec une adresse IP fixe (à régler dans votre box).
+- Son **API locale activée** (voir ci-dessous).
+
+### Activer l’API locale
+
+Le serveur web local du Homevolt est **désactivé par défaut**. C’est Tibber qui l’active : contactez le
+**service client Tibber** et demandez l’activation de l’API locale de votre Homevolt. Une fois activée,
+elle répond à `http://<IP du Homevolt>/ems.json`.
+
+Si un mot de passe a été défini sur ce serveur web (utilisateur `admin`), indiquez-le dans la
+configuration. Sans mot de passe, laissez le champ vide.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+| Champ                              | Défaut        | Rôle                                                                                                     |
+| ---------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
+| Langue des noms de fonctionnalités | Français      | Noms donnés aux fonctionnalités à l’ajout de l’appareil (Gladys les garde ensuite).                      |
+| Adresse du Homevolt                | (obligatoire) | Son adresse IP, par ex. `192.0.2.10`. Les noms `homevolt-….local` ne se résolvent pas dans le conteneur. |
+| Mot de passe du serveur web local  | (vide)        | Seulement s’il a été défini sur le Homevolt (utilisateur `admin`).                                       |
+| Intervalle de rafraîchissement     | 15 secondes   | 10 s, 15 s, 30 s ou 1 min. Seules les valeurs qui changent sont envoyées à Gladys.                       |
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+Enregistrez, puis ouvrez l’onglet **Découverte** et ajoutez le Homevolt. Si vous installez les pinces de
+courant plus tard, cliquez sur **Mettre à jour** dans l’onglet Découverte pour obtenir leurs
+fonctionnalités.
+
+## Appareil
+
+| Fonctionnalité                                       | Unité  | Remarques                                                               |
+| ---------------------------------------------------- | ------ | ----------------------------------------------------------------------- |
+| Niveau de batterie                                   | %      | Moyenne de la pile.                                                     |
+| Énergie disponible                                   | kWh    | Ce que la batterie peut encore fournir.                                 |
+| Puissance de charge / de décharge                    | W      | L’une des deux vaut 0.                                                  |
+| Énergie chargée / déchargée                          | kWh    | Compteurs de la batterie depuis sa mise en service.                     |
+| Température du système                               | °C     | L’unité la plus chaude.                                                 |
+| État                                                 | texte  | En charge, en décharge, en veille, ou alarme avec les mots du firmware. |
+| Puissance réseau (import +, export −)                | W      | Avec la pince réseau seulement.                                         |
+| Énergie importée du réseau / exportée vers le réseau | kWh    | Avec la pince réseau seulement.                                         |
+| Puissance solaire, énergie solaire produite          | W, kWh | Avec la pince solaire seulement.                                        |
+| Consommation de la maison                            | W      | Calculée par le Homevolt à partir de ses pinces.                        |
+
+## Suivi de l’énergie
+
+Les compteurs de la batterie sont publiés comme index de charge et de décharge de batterie, ceux du réseau
+comme index d’import et d’export réseau, et celui du solaire comme index de production. Aucun n’est un
+index de consommation de la maison : rien n’est compté deux fois dans les vues énergie de Gladys.
 
 ## Actions
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+**Tester la connexion** (Intégrations → Homevolt → Configuration) : lit une fois le Homevolt et indique ce
+qui répond : nombre d’unités, niveau de batterie, pinces de courant trouvées. Un échec s’affiche en rouge
+avec sa cause (pas de réponse, mauvais mot de passe, API locale désactivée).
 
-## Scènes
+## Widget de tableau de bord
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+**Batterie Homevolt** : le niveau de batterie en jauge, l’énergie disponible, les puissances réseau,
+solaire et maison quand les pinces sont là, et une liste d’état (ce que fait la batterie, sa température,
+la connexion). Les tuiles suivent les valeurs en direct. Deux réglages masquent les tuiles
+réseau/solaire/maison ou la liste d’état.
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+## Déclencheurs de scène
 
-## Tableau de bord
+- **La batterie Homevolt atteint un niveau** (80, 90, 95 ou 100 %) : une fois par charge ; il ne se
+  redéclenche qu’après une baisse de 3 points. 100 % compte à partir de 99,5 %.
+- **La batterie Homevolt passe sous un niveau** (5 à 50 %) : une fois par décharge ; il ne se redéclenche
+  qu’après une remontée de 3 points au-dessus du seuil.
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+Rien ne se déclenche à la première lecture après un redémarrage. Variables : nom de l’appareil, niveau
+franchi, niveau de batterie.
+
+## Exemples de scènes
+
+- La batterie est pleine : lancer le chauffe-eau ou le lave-vaisselle sur le surplus solaire.
+- La batterie passe sous 20 % : envoyer un message, ou couper une charge non essentielle.
+
+## Rafraîchissement et règles de l’API
+
+Une requête (`GET /ems.json`) par rafraîchissement, sur le réseau local seulement ; rien ne passe par le
+cloud Tibber. L’intégration lit le Homevolt sur son propre minuteur à l’intervalle choisi, et
+l’interrogation par Gladys reste en secours. Une valeur stable est renvoyée toutes les 6 heures pour ne
+jamais paraître périmée.
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- **« ne répond pas »** : vérifiez l’adresse IP, et que Gladys atteint le réseau de la batterie.
+- **« refuse le mot de passe »** : vérifiez le mot de passe du serveur web local (utilisateur `admin`).
+  Après un mot de passe refusé, l’intégration arrête de lire le Homevolt (il ralentit après de mauvais mots de passe) jusqu’à ce que vous enregistriez de nouveau la configuration.
+- **« répond, mais pas son API locale »** : l’API locale n’est pas activée : demandez-le au service client
+  Tibber.
+- Lancez **Tester la connexion**, puis réglez `LOG_LEVEL=debug` pour le détail.
+
+## Limites
+
+- Lecture seule : pas de pilotage de la batterie (mode, planning, limites de puissance), volontairement.
+- Les valeurs réseau, solaire et maison demandent les pinces de courant du Homevolt.
+- Le sens de certains compteurs vient de la documentation et n’a pas été vérifié sur une vraie
+  installation : signalez ce qui vous paraît faux.
+
+Cette intégration n’est pas affiliée à Homevolt, Tibber ni Polarium.

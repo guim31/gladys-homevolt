@@ -1,169 +1,130 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// The dashboard widget (manifest `widgets`): the battery at a glance.
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
-//
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Tiles bound to the device features (live, they follow the published states):
+// battery level, energy available, and the grid, solar and house powers when
+// the current clamps are installed. A status list says what the battery does,
+// its temperature and whether the system answers. No button: the integration
+// only reads.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { DEVICE_TYPE, FEATURE, STATUS_TEXT, featureSpecs } from './devices.js';
+import { STATUS } from './homevolt/parse.js';
+import { formatNumber, pick } from './i18n.js';
 
-const logger = createLogger({ name: 'widgets' });
+export const WIDGET_KEY = 'battery';
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
-
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+/** Widget texts (tile labels: 24 characters at most, status rows: 40). */
+export const TEXT = {
+  battery: { en: 'Battery', fr: 'Batterie', de: 'Batterie', es: 'Batería' },
+  available: { en: 'Available', fr: 'Disponible', de: 'Verfügbar', es: 'Disponible' },
+  grid: { en: 'Grid', fr: 'Réseau', de: 'Netz', es: 'Red' },
+  solar: { en: 'Solar', fr: 'Solaire', de: 'Solar', es: 'Solar' },
+  house: { en: 'House', fr: 'Maison', de: 'Haus', es: 'Casa' },
+  temperature: { en: 'Temperature', fr: 'Température', de: 'Temperatur', es: 'Temperatura' },
+  link: { en: 'Connection', fr: 'Connexion', de: 'Verbindung', es: 'Conexión' },
+  online: { en: 'Answers', fr: 'Répond', de: 'Antwortet', es: 'Responde' },
+  offline: { en: 'Not answering', fr: 'Ne répond pas', de: 'Antwortet nicht', es: 'No responde' },
+  notReady: {
+    en: 'No Homevolt yet: set its address in the configuration, then add it from the Discovery tab.',
+    fr: 'Pas encore de Homevolt : indiquez son adresse dans la configuration, puis ajoutez-le depuis l’onglet Découverte.',
+    de: 'Noch kein Homevolt: Gib seine Adresse in der Konfiguration an und füge ihn dann im Tab „Entdecken“ hinzu.',
+    es: 'Todavía no hay Homevolt: indique su dirección en la configuración y añádalo desde la pestaña Descubrimiento.',
   },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
+const STATUS_COLOR = {
+  [STATUS.CHARGING]: WIDGET_COLORS.SUCCESS,
+  [STATUS.DISCHARGING]: WIDGET_COLORS.INFO,
+  [STATUS.IDLE]: WIDGET_COLORS.NEUTRAL,
+  [STATUS.ALARM]: WIDGET_COLORS.DANGER,
+};
+
+function powerText(watts, lang) {
+  return Math.abs(watts) >= 1000
+    ? `${formatNumber(watts / 1000, lang, 1)} kW`
+    : `${formatNumber(watts, lang, 0)} W`;
 }
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+/** The status row of the battery: what it does, and how hard. */
+function batteryRow(snapshot, lang) {
+  let value = pick(STATUS_TEXT[snapshot.status], lang);
+  if (snapshot.status === STATUS.CHARGING) {
+    value += ` · ${powerText(snapshot.chargePowerW, lang)}`;
+  } else if (snapshot.status === STATUS.DISCHARGING) {
+    value += ` · ${powerText(snapshot.dischargePowerW, lang)}`;
   }
-  return { value, color };
+  return { label: pick(TEXT.battery, lang), value, color: STATUS_COLOR[snapshot.status] };
 }
 
-export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
-
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
-  },
-};
+const message = (text, lang) => ({
+  ttl_seconds: 60,
+  components: [{ type: 'text', variant: 'body', text: pick(text, lang) }],
+});
 
 /**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
+ * @param {object} args
+ * @param {{ settings?: object, language?: string }} args.request the onWidgetGet request
+ * @param {object | null} args.snapshot the last good reading
+ * @param {boolean} args.reachable the last read succeeded
+ * @param {string | undefined} args.deviceExternalId
+ * @param {Array} args.devices the devices added to Gladys
+ * @param {object} args.gladys (externalIds)
  */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
+export function widgetContent({ request, snapshot, reachable, deviceExternalId, devices, gladys }) {
+  const lang = request?.language ?? 'en';
+  const settings = request?.settings ?? {};
+  const added = devices.find((device) => device.external_id === deviceExternalId);
+  if (!snapshot || !added) {
+    return message(TEXT.notReady, lang);
   }
+  const ids = gladys.externalIds(DEVICE_TYPE, snapshot.id);
+  // Only the features the device added to Gladys has: clamps installed after
+  // it was added need an "Update" in the Discovery tab first.
+  const present = Array.isArray(added.features)
+    ? new Set(added.features.map((f) => f.external_id.split(':').pop()))
+    : new Set(featureSpecs(snapshot).map((spec) => spec.key));
+  const tile = (key, label, type = 'value') => ({
+    type,
+    label: pick(label, lang),
+    device_feature: ids.feature(key),
+  });
+
+  const components = [
+    { type: 'text', variant: 'heading', text: added.name.slice(0, 40) },
+    tile(FEATURE.BATTERY_LEVEL, TEXT.battery, 'gauge'),
+    tile(FEATURE.REMAINING_ENERGY, TEXT.available),
+  ];
+  if (settings.show_site !== false) {
+    for (const [key, label] of [
+      [FEATURE.GRID_POWER, TEXT.grid],
+      [FEATURE.SOLAR_POWER, TEXT.solar],
+      [FEATURE.HOUSE_POWER, TEXT.house],
+    ]) {
+      if (present.has(key)) {
+        components.push(tile(key, label));
+      }
+    }
+  }
+  if (settings.show_status !== false) {
+    const items = [];
+    if (snapshot.status) {
+      items.push(batteryRow(snapshot, lang));
+    }
+    if (snapshot.temperatureC !== null) {
+      items.push({
+        label: pick(TEXT.temperature, lang),
+        value: `${formatNumber(snapshot.temperatureC, lang, 1)} °C`,
+        color: WIDGET_COLORS.NEUTRAL,
+      });
+    }
+    items.push({
+      label: pick(TEXT.link, lang),
+      value: pick(reachable ? TEXT.online : TEXT.offline, lang),
+      color: reachable ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.DANGER,
+    });
+    components.push({ type: 'status', items });
+  }
+  return { ttl_seconds: 30, components };
 }
