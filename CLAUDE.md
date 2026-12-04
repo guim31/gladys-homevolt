@@ -16,7 +16,7 @@ its only runtime dependency. It started from the official JavaScript template.
 ```bash
 npm install
 npm test                                  # node --test, the built-in runner
-node --test test/devices.test.js          # one file
+node --test test/app.test.js              # one file
 node --test --test-name-pattern "plug"    # tests whose name matches
 npm run lint                              # ESLint
 npm run format:check                      # Prettier, as the CI runs it
@@ -31,16 +31,19 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only: registerHandlers, then connect()
+src/app.js                        every handler, the read cycle and the container's own timer
+src/homevolt/client.js            GET /ems.json, HTTP Basic (user admin), one error kind per cause
+src/homevolt/parse.js             /ems.json -> snapshot in Gladys units (signs, scales)
+src/devices.js                    the Gladys device and its states, feature names (4 languages)
+src/triggers.js                   battery_full / battery_low crossings, with hysteresis
+src/widgets.js                    the "battery" widget
+src/messages.js                   connection status and action texts, ActionFailure
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+src/i18n.js                       languages and helpers
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/                             node --test, SDK fake Gladys + fake Homevolt on 127.0.0.1
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -78,8 +81,8 @@ test/                             node --test, against the SDK's fake Gladys (in
   `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
   code (defaults, action, scene and widget handlers): change both sides
   together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
+- **User-facing text** is in English, French, German and Spanish: action
+  messages, manifest texts, and `docs/{en,fr,de,es}.md`, kept in sync.
 - **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
   in English. Tests never touch the network.
 
@@ -259,3 +262,28 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Homevolt (propre à cette intégration)
+
+- **API** : serveur web local de l’ECU (doc officielle : `tibber/homevolt-local-api-doc`). **Désactivé par
+  défaut, seul le service client Tibber l’active.** Auth HTTP Basic `admin:<mot de passe>` si un mot de
+  passe est posé, aucune sinon. Le firmware applique un backoff exponentiel aux mauvais mots de passe : ne
+  jamais réessayer un 401 en boucle. HTTP en clair seulement.
+- **Une lecture = `GET /ems.json`** : `ems[]` (une entrée par unité empilée, la première = celle
+  interrogée, `ecu_id` = identifiant de l’appareil Gladys), `aggregated` (somme de la pile, absent sur
+  une réponse mono-unité ancienne : on retombe sur `ems[0]`), `sensors[]` (pinces `grid`/`solar`, capteur
+  virtuel `load`, et les EMS eux-mêmes en `sensor_type: "ems"`, ignorés).
+- **Échelles** : `soc_avg`/`soc` en centièmes de %, `sys_temp`/`tmin`/`tmax` en dixièmes de °C,
+  `ems_voltage` en dixièmes de V, `frequency` en mHz, `ems_data.energy_produced/consumed` en **Wh**,
+  énergies des `sensors[]` et `ems_aggregate` en kWh, `avail_*_energy` en Wh.
+- **Signes** : batterie > 0 en décharge, < 0 en charge ; réseau > 0 en import ; capteur `load` négatif
+  quand la maison consomme (consommation = −`total_power`).
+- **Hypothèse non vérifiée sur matériel** : énergie chargée = `energy_consumed`, déchargée =
+  `energy_produced` (dans l’exemple officiel, `energy_produced` ≈ cycles × capacité nominale ; même
+  lecture dans homeassistant-homevolt-local). `ems_aggregate.imported/exported_kwh` ne colle pas
+  (exporté ≫ importé) : non utilisé.
+- `pyHomevolt` (bibliothèque de l’intégration HA) est **GPL-3.0** : ne rien en copier ; l’intégration HA
+  elle-même (Apache-2.0) et la doc Tibber servent de référence.
+- Les noms `homevolt-<id>.local` ne se résolvent pas dans la sandbox (pas de mDNS) : IP fixe demandée.
+- Déclencheurs : un événement par niveau franchi (filtre d’égalité sur `level`), hystérésis 3 points,
+  rien à la première lecture ; 100 % atteint dès 99,5 %.
