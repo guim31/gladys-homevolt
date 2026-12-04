@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
 ### Added
 
 - Reads a Homevolt home battery (Tibber) over its local API, on the local network: one device per system
@@ -21,3 +23,6 @@ the notes of the version's GitHub Release.
 - Dashboard widget "Homevolt battery" (battery gauge, grid/solar/house tiles, status list).
 - Scene triggers: the battery reaches a level, or drops below one, once per crossing.
 - "Test the connection" action, and documentation in English, French, German and Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-homevolt/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-homevolt/releases/tag/v1.0.0
