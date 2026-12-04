@@ -27,7 +27,7 @@
       "description": {
         "en": "The integration reads your Homevolt battery on the local network, through its local web server. This server is off by default: ask Tibber customer support to enable it first (see the documentation). Enter the address of the Homevolt below, save, then add it from the Discovery tab.",
         "fr": "L’intégration lit votre batterie Homevolt sur le réseau local, par son serveur web local. Ce serveur est désactivé par défaut : demandez d’abord au service client Tibber de l’activer (voir la documentation). Indiquez l’adresse du Homevolt ci-dessous, enregistrez, puis ajoutez-le depuis l’onglet Découverte.",
-        "de": "Die Integration liest deinen Homevolt-Speicher im lokalen Netz über seinen lokalen Webserver. Dieser Server ist standardmäßig aus: Bitte zuerst den Tibber-Kundenservice, ihn freizuschalten (siehe Dokumentation). Gib unten die Adresse des Homevolt an, speichere und füge ihn im Tab „Entdecken“ hinzu.",
+        "de": "Die Integration liest deinen Homevolt-Speicher im lokalen Netz über seinen lokalen Webserver. Dieser Server ist standardmäßig aus: Lass ihn zuerst vom Tibber-Kundenservice freischalten (siehe Dokumentation). Gib unten die Adresse des Homevolt an, speichere und füge ihn im Tab „Entdecken“ hinzu.",
         "es": "La integración lee su batería Homevolt en la red local, a través de su servidor web local. Este servidor está desactivado por defecto: pida primero al servicio de atención al cliente de Tibber que lo active (vea la documentación). Indique la dirección del Homevolt a continuación, guarde y añádalo desde la pestaña Descubrimiento."
       },
       "links": [

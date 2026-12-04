@@ -102,8 +102,9 @@ queda como respaldo. Un valor estable se reenvía cada 6 horas para que nunca pa
 ## Solución de problemas
 
 - **«no responde»**: compruebe la dirección IP, y que Gladys alcanza la red de la batería.
-- **«rechaza la contraseña»**: compruebe la contraseña del servidor web local (usuario `admin`). Tras
-  varias contraseñas incorrectas, el Homevolt espera cada vez más antes de responder.
+- **«rechaza la contraseña»**: compruebe la contraseña del servidor web local (usuario `admin`). Tras una
+  contraseña rechazada, la integración deja de leer el Homevolt (se ralentiza tras contraseñas
+  incorrectas) hasta que vuelva a guardar la configuración.
 - **«responde, pero no su API local»**: la API local no está activada: pídalo al servicio de atención al
   cliente de Tibber.
 - Ejecute **Probar la conexión** y después configure `LOG_LEVEL=debug` para ver los detalles.

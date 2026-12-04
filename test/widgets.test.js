@@ -97,3 +97,22 @@ test('an unreachable system shows in the status list', async () => {
     await world.stop();
   }
 });
+
+test('clamps installed after the device was added stay out of the widget until updated', async () => {
+  const world = await createWorld({ answer: singleUnit() });
+  try {
+    await world.fake.deviceCreated({ ...world.fake.discoveredDevices[0], id: 'id-1' });
+    const clamped = stackWithClamps();
+    clamped.ems[0].ecu_id = singleUnit().ems[0].ecu_id;
+    world.homevolt.answer = clamped;
+    await world.app.cycle({ force: true });
+    const content = await get(world);
+    const ids = new Set(world.fake.devices[0].features.map((f) => f.external_id));
+    for (const id of boundIds(content)) {
+      assert.ok(ids.has(id), `${id} is not on the added device`);
+    }
+    assert.equal(boundIds(content).length, 2);
+  } finally {
+    await world.stop();
+  }
+});

@@ -140,11 +140,20 @@ function batteryPowerMax(snapshot) {
   return snapshot.ratedPowerW ? ceilTo(snapshot.ratedPowerW * 1.25, 1000) : 15000;
 }
 
+/** The clamps an answer shows. */
+export const presenceOf = (snapshot) => ({
+  grid: snapshot.grid !== null,
+  solar: snapshot.solar !== null,
+  house: snapshot.housePowerW !== null,
+});
+
 /**
- * The features of a system, from what its first answer shows.
+ * The features of a system: the battery, and the clamps seen so far.
+ * @param {object} snapshot
+ * @param {{ grid: boolean, solar: boolean, house: boolean }} [presence] clamps ever seen
  * @returns {Array<{ key, category, type, unit?, min, max, value(snapshot, language) }>}
  */
-export function featureSpecs(snapshot) {
+export function featureSpecs(snapshot, presence = presenceOf(snapshot)) {
   const powerMax = batteryPowerMax(snapshot);
   const capacityKwh = snapshot.ratedCapacityWh ? ceilTo(snapshot.ratedCapacityWh / 1000, 1) : 100;
   const specs = [
@@ -221,7 +230,7 @@ export function featureSpecs(snapshot) {
       value: (s, language) => statusText(s, language),
     },
   ];
-  if (snapshot.grid) {
+  if (presence.grid) {
     specs.push(
       {
         key: FEATURE.GRID_POWER,
@@ -252,7 +261,7 @@ export function featureSpecs(snapshot) {
       },
     );
   }
-  if (snapshot.solar) {
+  if (presence.solar) {
     specs.push(
       {
         key: FEATURE.SOLAR_POWER,
@@ -275,7 +284,7 @@ export function featureSpecs(snapshot) {
       },
     );
   }
-  if (snapshot.housePowerW !== null) {
+  if (presence.house) {
     specs.push({
       key: FEATURE.HOUSE_POWER,
       category: C.HOME_OUTPUT_SENSOR,
@@ -290,7 +299,7 @@ export function featureSpecs(snapshot) {
 }
 
 /** The Gladys device of a system. */
-export function buildDevice(gladys, snapshot, { language, pollIntervalMs, baseUrl }) {
+export function buildDevice(gladys, snapshot, { language, pollIntervalMs, baseUrl, presence }) {
   const ids = gladys.externalIds(DEVICE_TYPE, snapshot.id);
   const names = NAMES[language] ?? NAMES.en;
   return {
@@ -303,7 +312,7 @@ export function buildDevice(gladys, snapshot, { language, pollIntervalMs, baseUr
       { name: 'host', value: baseUrl },
       { name: 'units', value: String(snapshot.units) },
     ],
-    features: featureSpecs(snapshot).map((spec) => ({
+    features: featureSpecs(snapshot, presence).map((spec) => ({
       name: names[spec.key],
       external_id: ids.feature(spec.key),
       category: spec.category,

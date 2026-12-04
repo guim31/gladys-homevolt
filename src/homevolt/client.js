@@ -5,7 +5,7 @@
 // sensors of grid and solar). HTTP Basic authentication, user `admin`, when a
 // password is set on the device; none otherwise (the factory default).
 // The device backs off exponentially after wrong passwords: a 401 is never
-// retried here, and the poller keeps its normal pace.
+// retried here, and the timer stops reading until the configuration changes.
 // Reference: https://github.com/tibber/homevolt-local-api-doc
 // -----------------------------------------------------------------------------
 
@@ -68,7 +68,10 @@ export function createClient({
     }
     try {
       return await response.json();
-    } catch {
+    } catch (err) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        throw new HomevoltError(ERROR_KINDS.UNREACHABLE, 'no answer (timeout)');
+      }
       throw new HomevoltError(ERROR_KINDS.DATA, 'the answer is not JSON');
     }
   }

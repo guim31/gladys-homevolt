@@ -80,7 +80,11 @@ export function widgetContent({ request, snapshot, reachable, deviceExternalId, 
     return message(TEXT.notReady, lang);
   }
   const ids = gladys.externalIds(DEVICE_TYPE, snapshot.id);
-  const present = new Set(featureSpecs(snapshot).map((spec) => spec.key));
+  // Only the features the device added to Gladys has: clamps installed after
+  // it was added need an "Update" in the Discovery tab first.
+  const present = Array.isArray(added.features)
+    ? new Set(added.features.map((f) => f.external_id.split(':').pop()))
+    : new Set(featureSpecs(snapshot).map((spec) => spec.key));
   const tile = (key, label, type = 'value') => ({
     type,
     label: pick(label, lang),

@@ -99,8 +99,9 @@ fallback. A stable value is sent again every 6 hours so that it never looks stal
 ## Troubleshooting
 
 - **"does not answer"**: check the IP address, and that Gladys reaches the battery's network.
-- **"refused the password"**: check the password of the local web server (user `admin`). After several
-  wrong passwords the Homevolt waits longer and longer before answering.
+- **"refused the password"**: check the password of the local web server (user `admin`). After a refused password the
+  integration stops reading the Homevolt (it slows down after wrong passwords) until you save the
+  configuration again.
 - **"answers, but not its local API"**: the local API is not enabled: ask Tibber customer support.
 - Run **Test the connection**, then set `LOG_LEVEL=debug` for the details.
 

@@ -101,8 +101,9 @@ bleibt als Reserve. Ein stabiler Wert wird alle 6 Stunden erneut gesendet, damit
 ## Fehlerbehebung
 
 - **„antwortet nicht“**: Prüfe die IP-Adresse und ob Gladys das Netz des Speichers erreicht.
-- **„lehnt das Passwort ab“**: Prüfe das Passwort des lokalen Webservers (Benutzer `admin`). Nach mehreren
-  falschen Passwörtern wartet der Homevolt immer länger, bevor er antwortet.
+- **„lehnt das Passwort ab“**: Prüfe das Passwort des lokalen Webservers (Benutzer `admin`). Nach einem abgelehnten Passwort liest die
+  Integration den Homevolt nicht mehr (er bremst nach falschen Passwörtern), bis du die Konfiguration
+  erneut speicherst.
 - **„antwortet, aber nicht seine lokale API“**: Die lokale API ist nicht freigeschaltet: Frag den
   Tibber-Kundenservice.
 - Starte **Verbindung testen** und setze dann `LOG_LEVEL=debug` für die Details.

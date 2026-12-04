@@ -16,7 +16,7 @@ import { normalizeConfig } from './config.js';
 import { DEVICE_TYPE, buildDevice, buildStates, featureSpecs } from './devices.js';
 import { createClient, ERROR_KINDS, HomevoltError } from './homevolt/client.js';
 import { parseEms } from './homevolt/parse.js';
-import { localize, pick } from './i18n.js';
+import { formatNumber, localize, pick } from './i18n.js';
 import { ACTION_TEXT, ActionFailure, STATUS } from './messages.js';
 import { createLevelTracker } from './triggers.js';
 import { WIDGET_KEY, widgetContent } from './widgets.js';
@@ -44,8 +44,14 @@ export function registerHandlers(gladys, options = {}) {
   let failing = null; // kind of the current failure, null when reachable
   let statusSent = null; // last connection status sent: 'ok' or a kind
   let tracker = createLevelTracker();
+  // Clamps ever seen since the configuration was applied: a clamp missing
+  // from one answer keeps its features (no "Update" for a radio glitch).
+  let presence = { grid: false, solar: false, house: false };
+  // Bumped by every configuration: a read started before is thrown away.
+  let generation = 0;
   let lastCycleAt;
-  let inFlight = null;
+  let chain = Promise.resolve();
+  let busy = false;
   let timer = null;
   let stopped = true;
 
@@ -60,11 +66,15 @@ export function registerHandlers(gladys, options = {}) {
     if (statusSent === kind) {
       return;
     }
-    statusSent = kind;
-    if (kind === 'ok') {
-      await gladys.setConnectionStatus(true).catch(() => {});
-    } else {
-      await gladys.setConnectionStatus(false, STATUS[kind]).catch(() => {});
+    try {
+      if (kind === 'ok') {
+        await gladys.setConnectionStatus(true);
+      } else {
+        await gladys.setConnectionStatus(false, STATUS[kind]);
+      }
+      statusSent = kind; // only once Gladys took it: retried at the next cycle otherwise
+    } catch (err) {
+      logger.debug(`Connection status not sent (${err.message})`);
     }
   }
 
@@ -83,6 +93,8 @@ export function registerHandlers(gladys, options = {}) {
     failing = null;
     statusSent = null;
     tracker = createLevelTracker();
+    presence = { grid: false, solar: false, house: false };
+    generation += 1;
   }
 
   /** One read of the system; throws a HomevoltError. */
@@ -98,7 +110,7 @@ export function registerHandlers(gladys, options = {}) {
     const kind = err instanceof HomevoltError ? err.kind : ERROR_KINDS.DATA;
     if (failing !== kind) {
       // One line when it starts failing, not one per attempt.
-      logger.warn(`Homevolt unreachable at ${config.baseUrl} (${err.message})`);
+      logger.warn(`Homevolt read failed at ${config.baseUrl}: ${kind} (${err.message})`);
       if (failing === null && snapshot) {
         refreshWidget();
       }
@@ -108,7 +120,7 @@ export function registerHandlers(gladys, options = {}) {
   }
 
   async function publishDevice(current) {
-    const device = buildDevice(gladys, current, config);
+    const device = buildDevice(gladys, current, { ...config, presence });
     const signature = JSON.stringify(device);
     if (signature !== publishedSignature) {
       await gladys.publishDiscoveredDevices([device]);
@@ -146,13 +158,24 @@ export function registerHandlers(gladys, options = {}) {
       await sendStatus('notConfigured');
       return;
     }
+    const started = generation;
     let current;
     try {
       current = await read();
     } catch (err) {
-      await onFailure(err);
+      if (started === generation) {
+        await onFailure(err);
+      }
       return;
     }
+    if (started !== generation) {
+      return; // the configuration changed during the read
+    }
+    presence = {
+      grid: presence.grid || current.grid !== null,
+      solar: presence.solar || current.solar !== null,
+      house: presence.house || current.housePowerW !== null,
+    };
     if (failing !== null) {
       logger.info(`Homevolt reachable again at ${config.baseUrl}`);
       refreshWidget();
@@ -169,33 +192,46 @@ export function registerHandlers(gladys, options = {}) {
     }
     const states = buildStates(gladys, current, {
       language: config.language,
-      features: featureSpecs(current),
+      features: featureSpecs(current, presence),
     });
     await gladys.publishChangedStates(states, { heartbeat: HEARTBEAT_MS });
     await fireTriggers(previous, current, device);
   }
 
+  /**
+   * One read, never two at a time. The timer and onPoll skip a read when one
+   * is running or ran recently; a forced read (configuration, scan, device
+   * added) waits for its turn. After a refused password the timer stops
+   * reading (the Homevolt backs off on wrong passwords) until the next forced
+   * read, e.g. the configuration saved again.
+   */
   async function cycle({ force = false, minGap = 0.5 } = {}) {
-    if (inFlight) {
-      await inFlight;
-      if (!force) {
-        return;
-      }
-    }
-    if (
-      !force &&
-      lastCycleAt !== undefined &&
-      now() - lastCycleAt < config.pollIntervalMs * minGap
-    ) {
+    if (busy && !force) {
+      await chain;
       return;
     }
-    lastCycleAt = now();
-    inFlight = poll().catch((err) => logger.error(`Read cycle failed (${err.message})`));
-    try {
-      await inFlight;
-    } finally {
-      inFlight = null;
-    }
+    const run = chain.then(async () => {
+      if (!force) {
+        if (failing === ERROR_KINDS.AUTH) {
+          logger.debug('Password refused: waiting for a new configuration');
+          return;
+        }
+        if (lastCycleAt !== undefined && now() - lastCycleAt < config.pollIntervalMs * minGap) {
+          return;
+        }
+      }
+      lastCycleAt = now();
+      busy = true;
+      try {
+        await poll();
+      } catch (err) {
+        logger.error(`Read cycle failed (${err.message})`);
+      } finally {
+        busy = false;
+      }
+    });
+    chain = run.catch(() => {});
+    await run;
   }
 
   function schedule() {
@@ -317,7 +353,9 @@ export function registerHandlers(gladys, options = {}) {
           ACTION_TEXT.success[lang](
             current.model ? `Homevolt ${current.model}` : 'Homevolt',
             current.units,
-            current.socPercent ?? pick(ACTION_TEXT.unknown, lang),
+            current.socPercent === null
+              ? pick(ACTION_TEXT.unknown, lang)
+              : formatNumber(current.socPercent, lang, 1),
             clamps(lang),
           ),
         ]),

@@ -107,7 +107,7 @@ jamais paraître périmée.
 
 - **« ne répond pas »** : vérifiez l’adresse IP, et que Gladys atteint le réseau de la batterie.
 - **« refuse le mot de passe »** : vérifiez le mot de passe du serveur web local (utilisateur `admin`).
-  Après plusieurs mauvais mots de passe, le Homevolt attend de plus en plus longtemps avant de répondre.
+  Après un mot de passe refusé, l’intégration arrête de lire le Homevolt (il ralentit après de mauvais mots de passe) jusqu’à ce que vous enregistriez de nouveau la configuration.
 - **« répond, mais pas son API locale »** : l’API locale n’est pas activée : demandez-le au service client
   Tibber.
 - Lancez **Tester la connexion**, puis réglez `LOG_LEVEL=debug` pour le détail.

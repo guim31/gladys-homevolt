@@ -246,3 +246,76 @@ test('Test the connection: green on success, red with the cause on failure', asy
     await world.stop();
   }
 });
+
+test('a refused password stops the timer reads until the configuration is saved again', async () => {
+  let clock = 0;
+  const world = await createWorld({
+    answer: singleUnit(),
+    addDevices: true,
+    now: () => clock,
+    config: { password: 'old' },
+    serverPassword: 'old',
+  });
+  try {
+    world.homevolt.password = 'new';
+    clock += 15000;
+    await world.app.cycle();
+    const reads = world.homevolt.requests.length;
+    for (let i = 0; i < 5; i += 1) {
+      clock += 15000;
+      await world.app.cycle();
+      await world.fake.poll(world.fake.discoveredDevices[0]);
+    }
+    assert.equal(world.homevolt.requests.length, reads, 'no read while the password is wrong');
+    assert.match(world.fake.connectionStatus.message.fr, /mot de passe/);
+
+    await world.fake.configUpdated({ host: world.homevolt.host, password: 'new' });
+    assert.equal(world.homevolt.requests.length, reads + 1);
+    assert.equal(world.fake.connectionStatus.connected, true);
+  } finally {
+    await world.stop();
+  }
+});
+
+test('a clamp missing from one answer keeps its features (no structure change)', async () => {
+  let clock = 0;
+  const world = await createWorld({
+    answer: stackWithClamps(),
+    addDevices: true,
+    now: () => clock,
+  });
+  try {
+    const published = world.fake.requests.filter((r) => r.path === '/discovered_device').length;
+    for (const sensor of world.homevolt.answer.sensors) {
+      sensor.available = false;
+    }
+    clock += 15000;
+    await world.app.cycle();
+    assert.equal(
+      world.fake.requests.filter((r) => r.path === '/discovered_device').length,
+      published,
+    );
+    assert.equal(world.fake.discoveredDevices[0].features.length, 14);
+  } finally {
+    await world.stop();
+  }
+});
+
+test('a read started before a new configuration is thrown away', async () => {
+  const world = await createWorld({ answer: singleUnit(), addDevices: true });
+  try {
+    const other = await startFakeHomevolt({ answer: stackWithClamps() });
+    try {
+      world.homevolt.failure = 'hang';
+      const stale = world.app.cycle({ force: true });
+      await world.fake.configUpdated({ host: other.host });
+      await stale;
+      assert.equal(world.app.snapshot.id, STACK_ID);
+      assert.equal(world.fake.connectionStatus.connected, true);
+    } finally {
+      await other.close();
+    }
+  } finally {
+    await world.stop();
+  }
+});
